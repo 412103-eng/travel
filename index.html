@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Travel.ai - 終極智慧旅遊管家</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        
+        body { font-family: 'Noto Sans TC', sans-serif; }
+        
+        .active-tab { background-color: #6366f1; color: white; border-radius: 999px; }
+        
+        .data-card { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); border: 1px solid #f1f5f9; }
+        .data-card:hover { transform: translateY(-4px); border-color: #6366f1; box-shadow: 0 20px 25px -5px rgba(99, 102, 241, 0.1); }
+
+        .sos-btn { animation: sos-pulse 2s infinite; }
+        @keyframes sos-pulse {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        .flight-progress-bar { height: 6px; background: #e2e8f0; border-radius: 3px; position: relative; overflow: hidden; }
+        .flight-fill { height: 100%; background: #6366f1; transition: width 1s ease; }
+        .plane-anim { position: absolute; top: -10px; transition: left 1s ease; }
+
+        /* 隱藏捲軸但保留功能 */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen pb-24 text-slate-800">
+
+    <!-- 頂部智慧導航欄 -->
+    <header class="sticky top-0 z-50 bg-white/90 backdrop-blur-xl border-b border-slate-200">
+        <div class="max-w-6xl mx-auto px-4 h-16 flex justify-between items-center">
+            <div class="flex items-center gap-4">
+                <h1 class="text-2xl font-black text-indigo-600 tracking-tighter">Travel.ai</h1>
+                <div class="hidden md:flex gap-3 text-[11px] font-bold">
+                    <span class="bg-blue-50 text-blue-600 px-2 py-1 rounded">🌤️ 東京 22°C</span>
+                    <span class="bg-green-50 text-green-600 px-2 py-1 rounded">💹 1 TWD = 4.6 JPY</span>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <button class="p-2 rounded-full hover:bg-slate-100 transition-colors">🌐 翻譯</button>
+                <button onclick="toggleSOS()" class="sos-btn bg-red-500 text-white px-5 py-1.5 rounded-full text-xs font-black">SOS</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-8">
+        
+        <!-- 左側與中央：搜尋、AI 推薦與食宿行 (7格) -->
+        <div class="lg:col-span-8 space-y-6">
+            
+            <!-- 智慧搜尋面板 -->
+            <div class="bg-white rounded-[2rem] shadow-xl shadow-slate-200/50 p-8 border border-white">
+                <div class="flex bg-slate-100 p-1 rounded-full mb-8 w-fit mx-auto no-scrollbar overflow-x-auto">
+                    <button onclick="switchTab('hotel')" id="tab-hotel" class="px-8 py-2.5 font-bold active-tab transition-all whitespace-nowrap">🏨 找飯店</button>
+                    <button onclick="switchTab('flight')" id="tab-flight" class="px-8 py-2.5 font-bold text-gray-400 transition-all whitespace-nowrap">✈️ 找機票</button>
+                    <button onclick="switchTab('restaurant')" id="tab-restaurant" class="px-8 py-2.5 font-bold text-gray-400 transition-all whitespace-nowrap">🍽️ 找餐廳</button>
+                </div>
+
+                <div class="relative mb-8">
+                    <input type="text" id="main-search" oninput="runSearch()" 
+                           placeholder="AI 搜尋目的地、景點、甚至問「東京適合慶生的餐廳」" 
+                           class="w-full p-5 bg-slate-50 rounded-2xl border-none focus:ring-2 focus:ring-indigo-500 outline-none text-xl shadow-inner pr-16">
+                    <button class="absolute right-4 top-4 text-2xl">🤖</button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8 items-end border-t border-slate-100 pt-6">
+                    <div>
+                        <div class="flex justify-between mb-3">
+                            <label class="text-xs font-black text-slate-500 uppercase tracking-widest">預算限制</label>
+                            <span id="price-display" class="text-indigo-600 font-black">$60,000</span>
+                        </div>
+                        <input type="range" id="price-range" min="0" max="60000" step="500" value="60000" 
+                               oninput="updatePriceLimit(this.value)" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-indigo-600">
+                    </div>
+
+                    <div class="flex gap-3">
+                        <div class="flex-1">
+                            <label class="block text-[10px] uppercase font-black text-slate-400 mb-1 ml-1">排序邏輯</label>
+                            <select id="sort-logic" onchange="runSearch()" class="w-full border-none rounded-xl px-4 py-3 bg-slate-50 text-sm font-medium">
+                                <option value="default">智慧 AI 排序</option>
+                                <option value="price-low">價格低到高</option>
+                                <option value="rating-high">在地好評最高</option>
+                            </select>
+                        </div>
+                        <div id="res-filters" class="flex-1 hidden">
+                            <label class="block text-[10px] uppercase font-black text-slate-400 mb-1 ml-1">料理分類</label>
+                            <select id="res-type" onchange="runSearch()" class="w-full border-none rounded-xl px-4 py-3 bg-slate-50 text-sm font-medium">
+                                <option value="all">全部菜系</option>
+                                <option value="日式">日式</option>
+                                <option value="法式">法式</option>
+                                <option value="燒肉">燒肉</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 搜尋結果區 -->
+            <div id="results-container" class="space-y-4">
+                <!-- 由 JavaScript 動態生成 -->
+            </div>
+        </div>
+
+        <!-- 右側：機票動態、財務分析與創新體驗 (4格) -->
+        <div class="lg:col-span-4 space-y-6">
+            
+            <!-- 即時航班與機票動態 -->
+            <div class="bg-slate-900 rounded-[2rem] p-6 text-white shadow-2xl relative overflow-hidden">
+                <div class="absolute top-0 right-0 p-4 opacity-10 text-6xl italic font-black">FLIGHT</div>
+                <div class="flex justify-between items-start mb-8">
+                    <div>
+                        <p class="text-[10px] font-bold text-indigo-400 uppercase tracking-widest">目前航班</p>
+                        <h3 class="text-xl font-black">STARLUX JX800</h3>
+                    </div>
+                    <div class="bg-emerald-500/20 text-emerald-400 text-[10px] px-2 py-1 rounded-full font-bold">準點運行 ON-TIME</div>
+                </div>
+
+                <div class="flex justify-between items-end mb-4">
+                    <div class="text-center">
+                        <p class="text-3xl font-black">TPE</p>
+                        <p class="text-[10px] opacity-60">10:45 AM (T1)</p>
+                    </div>
+                    <div class="flex-1 px-4 mb-3">
+                        <div class="flight-progress-bar">
+                            <div class="flight-fill" style="width: 65%;"></div>
+                            <div class="plane-anim" style="left: 65%;">✈️</div>
+                        </div>
+                    </div>
+                    <div class="text-center">
+                        <p class="text-3xl font-black">NRT</p>
+                        <p class="text-[10px] opacity-60">02:50 PM (T2)</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 mt-6">
+                    <div class="bg-white/5 p-3 rounded-2xl border border-white/10">
+                        <p class="text-[10px] opacity-50 mb-1">AI 延誤分析</p>
+                        <p class="text-sm font-bold text-emerald-400">2% (極低機率)</p>
+                    </div>
+                    <div class="bg-white/5 p-3 rounded-2xl border border-white/10">
+                        <p class="text-[10px] opacity-50 mb-1">🧳 行李追蹤</p>
+                        <p class="text-sm font-bold">已裝載 (位置: 4B)</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 預算健康度分析 -->
+            <div class="bg-white rounded-[2rem] p-8 shadow-xl shadow-slate-200/50 border border-white">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="font-black text-slate-800">💰 財務與消費分析</h3>
+                    <button class="text-[10px] bg-slate-50 px-2 py-1 rounded font-bold text-slate-400">分帳功能</button>
+                </div>
+                <div class="relative h-48 w-full mb-6">
+                    <canvas id="budgetChart"></canvas>
+                </div>
+                <div id="budget-breakdown" class="space-y-2 text-xs font-medium">
+                    <!-- 由 JS 更新 -->
+                </div>
+            </div>
+
+            <!-- 創新體驗入口 -->
+            <div class="grid grid-cols-2 gap-4">
+                <div class="bg-gradient-to-br from-indigo-600 to-purple-600 rounded-3xl p-5 text-white shadow-lg">
+                    <h4 class="text-xs font-bold opacity-80 mb-1">🕶️ AR 導覽</h4>
+                    <p class="text-sm font-black mb-4">啟動實景任務</p>
+                    <div class="flex justify-between items-center">
+                        <span class="text-[10px] bg-white/20 px-2 py-1 rounded">解鎖隱藏地標</span>
+                        <span class="text-xl">📸</span>
+                    </div>
+                </div>
+                <div class="bg-slate-100 rounded-3xl p-5 text-slate-800 border border-slate-200">
+                    <h4 class="text-xs font-bold text-slate-400 mb-1">📸 紀錄</h4>
+                    <p class="text-sm font-black mb-4">AI 生成日記</p>
+                    <div class="flex -space-x-2">
+                        <div class="w-7 h-7 bg-indigo-200 rounded-full border-2 border-white"></div>
+                        <div class="w-7 h-7 bg-purple-200 rounded-full border-2 border-white"></div>
+                        <div class="w-7 h-7 bg-slate-200 rounded-full border-2 border-white flex items-center justify-center text-[10px] font-bold">+5</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 底部功能導航 -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-white/80 backdrop-blur-xl border-t border-slate-200 px-6 py-3 z-50">
+        <div class="max-w-xl mx-auto flex justify-around items-center">
+            <button class="flex flex-col items-center gap-1 text-indigo-600">
+                <span class="text-xl">🏠</span>
+                <span class="text-[10px] font-bold uppercase">總覽</span>
+            </button>
+            <button class="flex flex-col items-center gap-1 text-slate-400">
+                <span class="text-xl">🗺️</span>
+                <span class="text-[10px] font-bold uppercase">地圖</span>
+            </button>
+            <button class="w-14 h-14 bg-indigo-600 rounded-full -mt-12 shadow-2xl shadow-indigo-500/50 border-[5px] border-white flex items-center justify-center text-white text-2xl transition-transform hover:scale-110 active:scale-95">
+                🤖
+            </button>
+            <button class="flex flex-col items-center gap-1 text-slate-400">
+                <span class="text-xl">🖼️</span>
+                <span class="text-[10px] font-bold uppercase">動態</span>
+            </button>
+            <button class="flex flex-col items-center gap-1 text-slate-400">
+                <span class="text-xl">👤</span>
+                <span class="text-[10px] font-bold uppercase">我的</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- SOS 模態視窗 (隱藏) -->
+    <div id="sos-modal" class="fixed inset-0 z-[100] bg-red-600/95 backdrop-blur-md hidden flex flex-col items-center justify-center text-white p-10 text-center">
+        <h2 class="text-6xl font-black mb-4">🚨 SOS</h2>
+        <p class="text-xl font-bold mb-10 opacity-90">正為您聯繫最近的大使館與醫院，並分享即時座標予緊急聯絡人。</p>
+        <div class="grid grid-cols-1 gap-4 w-full max-w-xs">
+            <button class="bg-white text-red-600 py-4 rounded-2xl font-black text-lg">撥打當地警局</button>
+            <button class="bg-white/20 border border-white/40 py-4 rounded-2xl font-black text-lg">尋找最近醫院</button>
+            <button onclick="toggleSOS()" class="mt-8 text-sm font-bold opacity-60 underline">取消警報</button>
+        </div>
+    </div>
+
+    <script>
+        let currentTab = 'hotel';
+        let currentMaxPrice = 60000;
+        let chartInstance;
+        
+        // 核心資料庫 (擴充以符合規格)
+        const db = {
+            hotel: [
+                { city: "東京", name: "東京安縵 (Aman Tokyo)", price: 45000, rating: 4.9, reviews: 1200, tag: "頂級奢華", icon: "🏢", lat: 35.685, lng: 139.763 },
+                { city: "東京", name: "新宿格拉斯麗飯店 (哥吉拉)", price: 5500, rating: 4.2, reviews: 8400, tag: "地標飯店", icon: "🦖", lat: 35.695, lng: 139.702 },
+                { city: "巴黎", name: "巴黎麗池飯店", price: 52000, rating: 4.9, reviews: 3100, tag: "皇室首選", icon: "🗼", lat: 48.868, lng: 2.329 }
+            ],
+            flight: [
+                { city: "東京", name: "星宇航空 STARLUX", price: 16500, rating: 4.8, reviews: 3200, tag: "精緻服務", icon: "🚀", type: "傳統航空" },
+                { city: "東京", name: "樂桃航空 Peach", price: 8500, rating: 3.5, reviews: 4100, tag: "低成本 LCC", icon: "🍑", type: "廉航" }
+            ],
+            restaurant: [
+                { city: "東京", name: "敘敘苑 燒肉 (晴空塔店)", price: 2500, rating: 4.5, reviews: 12000, tag: "窗邊美景", category: "燒肉", icon: "🥩" },
+                { city: "東京", name: "一蘭拉麵 澀谷店", price: 300, rating: 4.3, reviews: 25000, tag: "在地平價", category: "日式", icon: "🍜" },
+                { city: "東京", name: "數寄屋橋次郎", price: 12000, rating: 4.9, reviews: 3100, tag: "米其林三星", category: "日式", icon: "🍣" }
+            ]
+        };
+
+        // 模擬當前已選擇行程 (用於財務分析)
+        let itinerary = [
+            { type: 'hotel', name: '新宿格拉斯麗', price: 5500 },
+            { type: 'flight', name: '星宇航空', price: 16500 },
+            { type: 'restaurant', name: '敘敘苑', price: 2500 }
+        ];
+
+        function switchTab(tab) {
+            currentTab = tab;
+            ['hotel', 'flight', 'restaurant'].forEach(t => {
+                document.getElementById('tab-' + t).className = t === tab ? 
+                    'px-8 py-2.5 font-bold active-tab transition-all' : 
+                    'px-8 py-2.5 font-bold text-gray-400 transition-all';
+            });
+            document.getElementById('res-filters').classList.toggle('hidden', tab !== 'restaurant');
+            runSearch();
+        }
+
+        function updatePriceLimit(val) {
+            currentMaxPrice = val;
+            document.getElementById('price-display').innerText = `$${parseInt(val).toLocaleString()}`;
+            runSearch();
+        }
+
+        function runSearch() {
+            const query = document.getElementById('main-search').value;
+            const sort = document.getElementById('sort-logic').value;
+            const container = document.getElementById('results-container');
+            
+            if (!query) {
+                container.innerHTML = `<div class="bg-white p-20 rounded-[2rem] text-center text-slate-300 font-bold border-2 border-dashed border-slate-100">🔍 輸入目的地開始 AI 規畫</div>`;
+                return;
+            }
+
+            let filtered = db[currentTab].filter(item => 
+                (item.city.includes(query) || item.name.toLowerCase().includes(query.toLowerCase())) && 
+                item.price <= currentMaxPrice
+            );
+
+            // 餐廳種類過濾
+            if (currentTab === 'restaurant') {
+                const type = document.getElementById('res-type').value;
+                if (type !== 'all') filtered = filtered.filter(r => r.category === type);
+            }
+
+            // 排序邏輯
+            if (sort === "price-low") filtered.sort((a, b) => a.price - b.price);
+            if (sort === "rating-high") filtered.sort((a, b) => b.rating - a.rating);
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="bg-white p-20 rounded-[2rem] text-center text-slate-300 font-bold border-2 border-dashed border-slate-100">😢 預算內找不到相關項目</div>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map(item => `
+                <div class="data-card bg-white p-6 rounded-3xl flex justify-between items-center shadow-sm">
+                    <div class="flex items-center gap-5">
+                        <div class="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center text-3xl shadow-inner">${item.icon}</div>
+                        <div>
+                            <h3 class="font-bold text-slate-800 text-lg">${item.name}</h3>
+                            <div class="flex items-center gap-2 text-sm">
+                                <span class="text-amber-400 text-lg">★</span>
+                                <span class="font-bold text-slate-700">${item.rating}</span>
+                                <span class="text-slate-400 text-xs">(${item.reviews.toLocaleString()})</span>
+                                <span class="ml-1 text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-bold uppercase tracking-tighter">${item.tag}</span>
+                            </div>
+                            ${item.type ? `<p class="text-[10px] text-indigo-500 font-bold mt-1">🏷️ ${item.type}</p>` : ''}
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-2xl font-black text-indigo-600">$${item.price.toLocaleString()}</div>
+                        <button onclick="addToItinerary('${item.name}', ${item.price}, '${currentTab}')" class="mt-2 text-xs font-bold bg-slate-900 text-white px-5 py-2 rounded-xl transition-transform active:scale-95 shadow-lg shadow-slate-200">加入清單</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function addToItinerary(name, price, type) {
+            itinerary.push({ name, price, type });
+            updateBudgetChart();
+            // 模擬震動或視覺反饋
+            const btn = event.target;
+            btn.innerText = "已加入 ✓";
+            btn.classList.replace('bg-slate-900', 'bg-emerald-500');
+            setTimeout(() => {
+                btn.innerText = "加入清單";
+                btn.classList.replace('bg-emerald-500', 'bg-slate-900');
+            }, 1000);
+        }
+
+        function updateBudgetChart() {
+            const totals = itinerary.reduce((acc, curr) => {
+                acc[curr.type] = (acc[curr.type] || 0) + curr.price;
+                return acc;
+            }, {});
+
+            const totalAmount = Object.values(totals).reduce((a, b) => a + b, 0);
+            const ctx = document.getElementById('budgetChart').getContext('2d');
+            
+            if (chartInstance) chartInstance.destroy();
+            
+            chartInstance = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['飯店', '機票', '餐廳'],
+                    datasets: [{
+                        data: [totals.hotel || 0, totals.flight || 0, totals.restaurant || 0],
+                        backgroundColor: ['#6366f1', '#10b981', '#f59e0b'],
+                        borderWidth: 0,
+                        hoverOffset: 10
+                    }]
+                },
+                options: {
+                    cutout: '75%',
+                    plugins: { legend: { display: false } },
+                    maintainAspectRatio: false
+                }
+            });
+
+            // 更新文字分析
+            document.getElementById('budget-breakdown').innerHTML = `
+                <div class="flex justify-between p-2 bg-slate-50 rounded-lg"><span>🏨 住宿總額</span><span class="font-bold">$${(totals.hotel || 0).toLocaleString()}</span></div>
+                <div class="flex justify-between p-2 bg-slate-50 rounded-lg"><span>✈️ 交通總額</span><span class="font-bold">$${(totals.flight || 0).toLocaleString()}</span></div>
+                <div class="flex justify-between p-2 bg-slate-50 rounded-lg"><span>🍽️ 餐飲預計</span><span class="font-bold">$${(totals.restaurant || 0).toLocaleString()}</span></div>
+                <div class="mt-4 pt-4 border-t border-slate-100 flex justify-between text-indigo-600 font-black text-sm"><span>總估計</span><span>$${totalAmount.toLocaleString()}</span></div>
+            `;
+        }
+
+        function toggleSOS() {
+            const modal = document.getElementById('sos-modal');
+            modal.classList.toggle('hidden');
+        }
+
+        // 初始化
+        window.onload = () => {
+            updateBudgetChart();
+            // 隨機動畫飛機移動
+            setInterval(() => {
+                const plane = document.querySelector('.plane-anim');
+                const fill = document.querySelector('.flight-fill');
+                let current = parseInt(fill.style.width);
+                if (current < 100) {
+                    current += 1;
+                    fill.style.width = current + '%';
+                    plane.style.left = current + '%';
+                }
+            }, 3000);
+        };
+    </script>
+</body>
+</html>
